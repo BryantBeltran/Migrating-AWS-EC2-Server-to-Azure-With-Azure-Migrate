@@ -1,0 +1,5 @@
+## Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored; never commit it.
+aws_region     = "us-east-2"             ## lab default is us-east-1; change if your account allows it
+yourname       = "yourname"              ## lowercase, no spaces
+windows_ami    = "ami-09092535a4092d0ec" ## Windows Server 2022 Base in us-east-2; AMI IDs differ per region
+admin_password = "<strong-password>"     ## EC2 Administrator password, also used as the discovery and replication credential

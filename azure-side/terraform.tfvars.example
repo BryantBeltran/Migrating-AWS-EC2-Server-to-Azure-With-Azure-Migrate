@@ -1,0 +1,5 @@
+## Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored; never commit it.
+yourname                   = "yourname"          ## lowercase, no spaces
+location                   = "East US"
+appliance_admin_password   = "<strong-password>" ## discovery appliance VM: 12+ characters, upper, lower, number, symbol
+replication_admin_password = "<strong-password>" ## replication appliance VM
