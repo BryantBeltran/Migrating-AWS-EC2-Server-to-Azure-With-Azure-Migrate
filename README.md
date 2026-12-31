@@ -326,13 +326,105 @@ The `azure-side` root creates:
 
 | Resource | Name | Purpose |
 |---|---|---|
-| Resource group (staging) | `rg-migrate-source-<yourname>` | Holds migration infrastructure, removed after cutover |
+| Resource group (staging) | `rg-migrate-<yourname>` | Holds the VNet, cache storage, vault and both appliance VMs. The portal creates a separate `rg-migrate-source-<yourname>` for the Migrate project in the next step |
 | VNet and subnet | `vnet-migrate-<yourname>` / `snet-migrate` (`10.1.1.0/24`) | Landing network for the appliances and the migrated VM |
 | Resource group (target) | `rg-migrate-target-<yourname>` | Where the migrated VM is created, kept separate so staging can be deleted cleanly |
 | Storage account | `stmigrate<yourname>` | Replication cache (Standard, StorageV2, LRS, TLS 1.2) |
 | Log Analytics workspace | `law-migrate-<yourname>` | Discovery and migration telemetry |
 | Recovery Services vault | `rsv-migrate-<yourname>` | Site Recovery replication state |
 | NSG | `nsg-migrate-target-<yourname>` | Applied to the migrated VM |
+
+**Resource groups and network.** The VNet uses `10.1.0.0/16` so it never overlaps the AWS VPC:
+
+```hcl
+resource "azurerm_resource_group" "source" {
+  name     = "rg-migrate-${var.yourname}"
+  location = var.location
+  tags     = var.tags
+}
+
+resource "azurerm_resource_group" "target" {
+  name     = "rg-migrate-target-${var.yourname}"
+  location = var.location
+  tags     = var.tags
+}
+
+resource "azurerm_virtual_network" "main" {
+  name                = "vnet-migrate-${var.yourname}"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.source.name
+  address_space       = ["10.1.0.0/16"]
+  tags                = var.tags
+}
+
+resource "azurerm_subnet" "main" {
+  name                 = "snet-migrate-${var.yourname}"
+  resource_group_name  = azurerm_resource_group.source.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = ["10.1.1.0/24"]
+}
+```
+
+**Cache storage, monitoring and vault:**
+
+```hcl
+resource "azurerm_storage_account" "replication_cache" {
+  name                            = "stmigrate${var.yourname}"
+  resource_group_name             = azurerm_resource_group.source.name
+  location                        = var.location
+  account_tier                    = "Standard"
+  account_replication_type        = "LRS"
+  account_kind                    = "StorageV2"
+  min_tls_version                 = "TLS1_2"
+  allow_nested_items_to_be_public = false ## not in the lab: blocks public blob access on the cache
+  tags                            = var.tags
+}
+
+resource "azurerm_log_analytics_workspace" "main" {
+  name                = "law-migrate-${var.yourname}"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.source.name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  tags                = var.tags
+}
+
+resource "azurerm_recovery_services_vault" "main" {
+  name                         = "rsv-migrate-${var.yourname}"
+  location                     = var.location
+  resource_group_name          = azurerm_resource_group.source.name
+  sku                          = "Standard"
+  soft_delete_enabled          = true  ## the lab sets false, which Azure now rejects on new vaults (see Troubleshooting)
+  cross_region_restore_enabled = false
+  tags                         = var.tags
+}
+```
+
+**NSG for the migrated VM.** You attach it to the VM's NIC after cutover (Part 6):
+
+```hcl
+resource "azurerm_network_security_group" "target_vm" {
+  name                = "nsg-migrate-target-${var.yourname}"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.target.name
+
+  security_rule {
+    name                       = "allow-rdp"
+    priority                   = 1000
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "3389"
+    source_address_prefix      = "*" ## restrict to your IP /32 (finding 3)
+    destination_address_prefix = "*"
+  }
+
+  tags = var.tags
+}
+```
+
+The appliance VMs are in Part 3 and Part 5. The full file is `azure-side/main.tf`.
 
 Two notes on the Terraform:
 
@@ -600,7 +692,7 @@ RDP in as `Administrator` with the source password. Confirm the hostname and OS 
 | 2 | Azure Migrate uses the IAM access key and EBS snapshots | The physical/other path discovers over WinRM with OS credentials and replicates through the Mobility service. The IAM key was entered as a "Windows Server" credential but mapped to nothing. |
 | 3 | IAM user with `AmazonEC2FullAccess` and `AmazonVPCFullAccess` can run the AWS Terraform | Those policies cannot create IAM users, roles, policies, or access keys, so `apply` fails on the IAM resources. Attach `IAMFullAccess` (or a scoped IAM policy) before you run `apply`, or remove the IAM resources (finding 1). |
 | 4 | "Expect 10 resources to add" (AWS side) | The configuration defines 14 resources. |
-| 5 | Architecture places the Migrate project, storage, and vault in the target RG | The Terraform puts them in `rg-migrate-source`. The diagrams above match the code. |
+| 5 | Architecture places the Migrate project, storage, and vault in the target RG | Terraform puts the storage, vault and appliances in `rg-migrate-<yourname>`. The Migrate project goes in `rg-migrate-source-<yourname>`, which you create in the portal. |
 | 6 | Appliance VM commands use `vm-migrate-appliance` and output `appliance_public_ip` | Terraform names it `vm-mig-appl-<yourname>`, and neither the `appliance_public_ip` output nor the `appliance_admin_password` variable is defined. |
 | 7 | Security group allows 443 and 3389 | Discovery needs WinRM (5985/5986) inbound on the source. Replication needs 443 **and 9443** inbound on the replication appliance. |
 | 8 | Step 5C: select `appliance-migrate-<yourname>` when replicating | Select the **replication** appliance. The discovery appliance does not replicate. |
