@@ -250,7 +250,7 @@ data "aws_ami" "windows_2022" {
 
 ```hcl
 resource "aws_security_group" "source_vm" {
-  name        = "migrate-source-sg-${var.yourname}"   # AWS rejects names that start with "sg-"
+  name        = "sgmigrate-source-${var.yourname}"   # AWS rejects names that start with "sg-"
   description = "Azure Migrate lab source server"
   vpc_id      = aws_vpc.main.id
 
@@ -322,7 +322,9 @@ aws ec2 get-password-data \
   --query PasswordData --output text
 ```
 
-**Verify:** RDP to `terraform output -raw ec2_public_ip` as `Administrator` and confirm the Windows desktop loads.
+**Verify:** RDP to `terraform output -raw ec2_public_ip` as `Administrator` and confirm the Windows desktop loads. **Settings → System → About** should show Windows Server 2022 Datacenter.
+
+<img src="images/part1-ec2-windows-specs.png" alt="Settings About page showing Windows Server 2022 Datacenter, version 21H2" width="450">
 
 ### Part 2: Build the Azure target environment
 
@@ -716,7 +718,7 @@ az network public-ip show -g "$TGT_RG" -n pip-migrated-vm --query ipAddress -o t
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `invalid value for name (cannot begin with sg-)` | AWS reserves the `sg-` prefix | Use `migrate-source-sg-<yourname>` |
+| `invalid value for name (cannot begin with sg-)` | AWS reserves the `sg-` prefix | Drop the hyphen: `sgmigrate-source-<yourname>` |
 | `collecting instance settings: empty result` | AMI ID is not valid in the region | Use the `aws_ami` data source or the lookup command in Part 1 |
 | `AccessDenied ... no identity-based policy allows the iam:CreateRole action` (also `iam:CreatePolicy` and `iam:CreateUser`) | The Terraform user has only `AmazonEC2FullAccess` and `AmazonVPCFullAccess`, and neither covers IAM | Sign in as root or an admin, open IAM → Users → `terraform-migrate-lab` → **Add permissions**, and attach `IAMFullAccess`. The user should now list three policies. Rerun `terraform apply`; resources that already exist are kept. Alternatively, remove the IAM resources (finding 1) |
 | `UnauthorizedOperation ... ec2:CreateVpc ... explicit deny in a service control policy` | The account is in an AWS Organization whose SCP blocks EC2 in that region. Admin rights inside the account can't override an SCP | Find an allowed region: `aws ec2 describe-vpcs --region <region>` returns the same SCP error in a blocked region. Set `aws_region` and a matching `windows_ami` in `terraform.tfvars`. In this lab only `us-east-2` was allowed. To change the policy itself, contact whoever manages the Organization |
