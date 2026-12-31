@@ -184,6 +184,8 @@ flowchart TB
 
 **Verify:**
 
+**Run on:** your PC.
+
 ```bash
 aws sts get-caller-identity
 az account show
@@ -220,7 +222,9 @@ Two separate Terraform roots let each cloud be planned, applied, and destroyed o
 
 The `aws-side` root creates a VPC (`10.0.0.0/16`) with DNS hostnames enabled, a public subnet (`10.0.1.0/24`), an internet gateway with a default route, a security group, and a Windows Server 2022 instance.
 
-**Look up the current AMI** instead of hardcoding one. AMI IDs differ by region and are replaced regularly. Set `--region` to the region you deploy in:
+**Look up the current AMI** instead of hardcoding one. AMI IDs differ by region and are replaced regularly. Set `--region` to the region you deploy in.
+
+**Run on:** your PC. All Terraform and CLI commands in Parts 1 and 2 run there.
 
 ```bash
 aws ec2 describe-images --region us-east-1 --owners amazon \
@@ -431,6 +435,8 @@ Two notes on the Terraform:
 * `azurerm` has no resource for Azure Migrate projects, so the project is created in the portal. The original uses a `null_resource` as a reminder, which requires `hashicorp/null` in `required_providers`.
 * Add `allow_nested_items_to_be_public = false` to the cache storage account.
 
+**Run on:** your PC.
+
 ```bash
 cd ../azure-side
 terraform init
@@ -449,7 +455,7 @@ terraform output
    <img src="images/part3-target-region-locked.png" alt="Discover page with the target region locked to East US" width="650">
 3. Name the appliance `appliance-migrate-<yourname>` → **Generate key**. Save the project key in a password manager.
 4. Provision the appliance VM with Terraform (Windows Server 2022, its own NIC, NSG, and public IP). Restrict the NSG's RDP rule to your IP. Use `Standard_D4als_v7`: it has the same 4 vCPUs and 8 GB as the lab's `Standard_A4_v2`, which had no capacity in East US (see Troubleshooting).
-5. RDP to the appliance (user `migrateadmin`). Inside the RDP session, download the installer from the portal's Discover page and extract it. Run it on the appliance VM, not on your own PC: the PowerShell prompt should show `C:\Users\migrateadmin`. From an Administrator PowerShell window:
+5. **Run on:** discovery appliance (RDP). This is `vm-mig-appl-<yourname>`, not the EC2 instance or the replication appliance. Connect to its public IP (`terraform output appliance_public_ip` in `azure-side`) as user `migrateadmin`. Inside the RDP session, download the installer from the portal's Discover page and extract it. Run it on the appliance VM, not on your own PC: the PowerShell prompt should show `C:\Users\migrateadmin`. From an Administrator PowerShell window:
 
    ```powershell
    cd "C:\Users\migrateadmin\Downloads\AzureMigrateInstaller"
@@ -479,7 +485,7 @@ terraform output
 
    <img src="images/part3-installer-completed-with-warning.png" alt="Installer finished with the Internet Explorer warning" width="650">
 
-6. Open the configuration manager in **Edge** at `https://appl-<yourname>:44368` (the appliance's `computer_name`) and accept the self-signed certificate warning. The desktop shortcut may open Internet Explorer, which the configuration manager doesn't support.
+6. **Run on:** discovery appliance (RDP). Steps 6, 7, 9, 10 and 11 all happen in its configuration manager. Open it in **Edge** at `https://appl-<yourname>:44368` (the appliance's `computer_name`) and accept the self-signed certificate warning. The desktop shortcut may open Internet Explorer, which the configuration manager doesn't support.
 7. **Register the appliance:**
    1. Run **Set up prerequisites**. If **Check connectivity to Azure** fails on the first run, wait a minute and click **Rerun prerequisites**; the services are often still starting.
    2. Paste the project key and click **Verify**. The appliance then updates itself, which can take 10 to 15 minutes on a 4 vCPU VM. Don't refresh the page while it runs.
@@ -493,14 +499,16 @@ terraform output
    <img src="images/part3-appliance-registered.png" alt="Appliance registered, with the project key and email blurred" width="650">
 8. **Open WinRM (port 5985) to the EC2 instance.** Discovery fails until both firewalls allow it:
    * **AWS security group:** add an inbound rule for TCP 5985 from the appliance's public IP only (`<appliance-ip>/32`), then run `terraform apply` in `aws-side`.
-   * **Windows Firewall on the EC2 instance:** the built-in WinRM rule for the Public profile only accepts the local subnet. RDP to the EC2 instance as `Administrator` and run, in an Administrator PowerShell window:
+   * **Windows Firewall on the EC2 instance:** the built-in WinRM rule for the Public profile only accepts the local subnet.
+
+     **Run on:** EC2 instance (RDP). Connect as `Administrator` and run, in an Administrator PowerShell window:
 
      ```powershell
      Enable-PSRemoting -SkipNetworkProfileCheck -Force
      Set-NetFirewallRule -Name "WINRM-HTTP-In-TCP-PUBLIC" -RemoteAddress Any
      ```
 
-   * **Test from the appliance VM**, not your PC (the security group only admits the appliance):
+   * **Test the port.** **Run on:** discovery appliance (RDP), not your PC or the EC2 instance. The security group only admits the appliance:
 
      ```powershell
      Test-NetConnection <ec2-public-ip> -Port 5985
@@ -547,7 +555,7 @@ Skip **Create wave**. Wave planning is for coordinating many servers.
 
 1. Provision a second Windows Server 2022 VM with Terraform for the replication appliance, also `Standard_D4als_v7` with the Generation 2 image `2022-datacenter-g2`. If your subscription's regional vCPU quota is 4, see the quota rows in Troubleshooting before you apply. Its NSG must allow **TCP 443 and 9443 inbound from the EC2 public IP**. The original allowed 443 from anywhere and omitted 9443, which carries the replication data.
 2. Azure Migrate → **Migration and modernization** → **Discover** → *Physical or other* → target region **East US** → **Create resources**.
-3. Download the replication appliance installer onto the VM, run it, and register it with the project and `rsv-migrate-<yourname>`.
+3. **Run on:** replication appliance (RDP). This is `vm-mig-repl-<yourname>`, user `replicationadmin`, at `terraform output replication_appliance_public_ip`. Download the replication appliance installer onto it, run it, and register it with the project and `rsv-migrate-<yourname>`.
 
    These screenshots show the configuration manager at `https://localhost:44368` on the replication appliance, in order:
 
@@ -568,7 +576,7 @@ Skip **Create wave**. Wave planning is for coordinating many servers.
    <img src="images/part5-physical-server-validated.png" alt="EC2 server validated on the replication appliance" width="650">
 
    <img src="images/part5-appliance-configuration-completed.png" alt="Appliance configuration completed" width="650">
-4. **Install the Mobility service on the EC2 instance**, either through push installation from the replication appliance using the Administrator credential, or manually with the installer and the registration passphrase from the configuration server.
+4. **Install the Mobility service on the EC2 instance.** **Run on:** EC2 instance (RDP) for the installer, and replication appliance (RDP) for the configuration manager. Install it either through push installation from the replication appliance using the Administrator credential, or manually with the installer and the registration passphrase from the configuration server.
 
    <img src="images/part5-mobility-config-source-input.png" alt="Agent config input pasted into the appliance" width="650">
 
@@ -618,6 +626,8 @@ Skip **Create wave**. Wave planning is for coordinating many servers.
 
 **Verify the migrated VM**
 
+**Run on:** your PC.
+
 ```bash
 TGT_RG="rg-migrate-target-<yourname>"
 NIC="$(az network nic list -g "$TGT_RG" --query "[0].name" -o tsv)"
@@ -632,7 +642,7 @@ az network nic update -g "$TGT_RG" -n "$NIC" \
 az network public-ip show -g "$TGT_RG" -n pip-migrated-vm --query ipAddress -o tsv
 ```
 
-RDP in as `Administrator` with the source password. Confirm the hostname and OS version match the EC2 instance.
+**Run on:** migrated Azure VM (RDP). Connect to the public IP the last command printed, not the EC2's IP, as `Administrator` with the source password. Confirm the hostname and OS version match the EC2 instance.
 
 **Post migration:** uninstall the Mobility service, confirm the Azure VM agent is running, remove AWS specific tooling (EC2Launch, SSM Agent), and stop replication.
 
@@ -801,7 +811,7 @@ The replication appliance failed the CPU check on a 4 core VM:
 
 ## Teardown
 
-Run in this order. Steps 2 through 5 delete resources permanently.
+Run in this order. Steps 2 through 5 delete resources permanently. **Run on:** your PC for every command; steps 1 and 2 are in the Azure portal.
 
 1. **Stop replication:** Azure Migrate → Replicating machines → **Stop replication**. Wait for confirmation.
 2. **Remove portal created resources:** delete the Azure Migrate project and unregister the configuration server from `rsv-migrate-<yourname>` (**Site Recovery infrastructure** → **Configuration servers**).
