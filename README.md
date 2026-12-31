@@ -553,7 +553,7 @@ Performance based sizing needs collected performance history. Assessments run mi
 
 Skip **Create wave**. Wave planning is for coordinating many servers.
 
-### Part 5: Replication appliance and replication
+### Part 5: Deploy the replication appliance and replicate
 
 1. Provision a second Windows Server 2022 VM with Terraform for the replication appliance, also `Standard_D4als_v7` with the Generation 2 image `2022-datacenter-g2`. If your subscription's regional vCPU quota is 4, see the quota rows in Troubleshooting before you apply. Its NSG must allow **TCP 443 and 9443 inbound from the EC2 public IP**. The original allowed 443 from anywhere and omitted 9443, which carries the replication data.
 2. Azure Migrate → **Migration and modernization** → **Discover** → *Physical or other* → target region **East US** → **Create resources**.
